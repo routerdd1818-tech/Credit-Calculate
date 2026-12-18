@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>學分計算器</title>
+<style>
+  :root {
+    --bg: #f6f5f9; --card: #fff; --ink: #222; --muted: #777;
+    --accent: #6b5b95; --ok: #2e8b57; --warn: #d9534f; --line: #e4e1ec;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; background: var(--bg); color: var(--ink); }
+  header { background: var(--accent); color: #fff; padding: 20px 24px; }
+  header h1 { margin: 0 0 4px; font-size: 22px; }
+  header p { margin: 0; opacity: .85; font-size: 14px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .stat { background: var(--card); border-radius: 10px; padding: 14px; border: 1px solid var(--line); }
+  .stat .label { font-size: 13px; color: var(--muted); }
+  .stat .num { font-size: 24px; font-weight: 700; margin: 4px 0 8px; }
+  .stat.done .num { color: var(--ok); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
+  .stat.done .bar i { background: var(--ok); }
+
+  .verdict { padding: 14px 16px; border-radius: 10px; margin-bottom: 20px; font-size: 15px; }
+  .verdict.ok { background: #e6f4ec; color: var(--ok); }
+  .verdict.no { background: #fbeaea; color: #a33; }
+  .verdict ul { margin: 6px 0 0; padding-left: 20px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; display: flex; justify-content: space-between; }
+  .card h2 span { font-weight: 400; color: var(--muted); font-size: 14px; }
+  .card .hint { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+  label.course { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px; cursor: pointer; font-size: 15px; }
+  label.course:hover { background: #f3f1f8; }
+  label.course .cr { margin-left: auto; color: var(--muted); font-size: 13px; }
+  label.course.must { color: var(--warn); font-weight: 600; }
+  input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); }
+
+  .toggle { background: #faf8fd; border: 1px dashed var(--line); padding: 8px; border-radius: 8px; margin-bottom: 8px; font-size: 13px; }
+  .custom-row { display: flex; gap: 6px; margin-top: 10px; }
+  .custom-row input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+  .custom-row input[type=text] { flex: 1; min-width: 0; }
+  .custom-row input[type=number] { width: 60px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 14px; }
+  button.ghost { background: none; color: var(--muted); padding: 0 4px; }
+  button.reset { background: #fff; color: var(--warn); border: 1px solid var(--warn); }
+  .sub { font-size: 13px; font-weight: 600; color: var(--accent); margin: 12px 0 4px; }
+  footer { text-align: center; margin: 24px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>學分計算器</h1>
+  <p>勾選已修課程，自動計算各類別學分與畢業條件（資料儲存在本機瀏覽器）</p>
+</header>
+
+<main>
+  <section class="summary" id="summary"></section>
+  <div id="verdict" class="verdict"></div>
+
+  <section class="grid">
+    <div class="card" id="card-pre"></div>
+    <div class="card" id="card-req"></div>
+    <div class="card" id="card-core"></div>
+    <div class="card" id="card-other"></div>
+    <div class="card" id="card-thesis"></div>
+  </section>
+
+  <footer><button class="reset" id="reset">全部清除</button></footer>
+</main>
+
+<script>
+const DATA = {
+  pre:   { title: '先修課', need: 9,  courses: [['經濟學',3],['會計學',3],['統計學',3]] },
+  req:   { title: '必修課', need: 24, courses: [['科技產業分析',3],['組織行為',3],['科技行銷',3],['研發管理',3],['創新與技術策略',3],['書報討論一',1],['書報討論二',2],['研究方法',3],['專案管理',3]] },
+  core:  { title: '核心選修', need: 9, courses: [['財務管理',3],['人力資源管理',3],['創業管理',3],['智慧財產權管理',3],['策略管理',3],['企業倫理與社會責任',3],['政府與企業',3],['能源經濟、政策與社會',3],['技術商品化',3],['服務行銷與管理',3],['新興市場與企業經營',3],['商業研究實作',3],['商業模式與創新管理',3],['全球化與區域發展策略',3],['商業數據分析',3]] },
+  other: { title: '其他選修', need: 12, courses: [['行銷管理',3],['科技管理導論',3],['物流與供應鏈管理',3],['國際企業管理',3],['能源轉型與產業發展',3],['電子商務與零售管理',3]] },
+};
+const GRAD_NEED = DATA.req.need + DATA.core.need + DATA.other.need; // 45
+
+const KEY = 'credit-calc-v1';
+let state = JSON.parse(localStorage.getItem(KEY) || 'null') || { checked: {}, custom: [], finUndergrad: false, ethics: false, proposal: false };
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+const id = (cat, name) => cat + ':' + name;
+
+function courseRow(cat, name, cr, extraClass = '') {
+  const k = id(cat, name);
+  return `<label class="course ${extraClass}"><input type="checkbox" data-key="${k}" ${state.checked[k] ? 'checked' : ''}>${name}<span class="cr">${cr} 學分</span></label>`;
+}
+
+function renderCards() {
+  for (const cat of ['pre', 'req']) {
+    const d = DATA[cat];
+    document.getElementById('card-' + cat).innerHTML =
+      `<h2>${d.title}<span>${d.need} 學分</span></h2>` + d.courses.map(([n, c]) => courseRow(cat, n, c)).join('');
+  }
+
+  const core = DATA.core;
+  document.getElementById('card-core').innerHTML =
+    `<h2>${core.title}<span>${core.need} 學分</span></h2>
+     <p class="hint">超過 ${core.need} 學分的部分不列入畢業學分</p>
+     <label class="toggle course"><input type="checkbox" id="finUndergrad" ${state.finUndergrad ? 'checked' : ''}>大學已修過財務管理（免修）</label>` +
+    core.courses.map(([n, c]) => courseRow('core', n, c, n === '財務管理' && !state.finUndergrad ? 'must' : '')).join('');
+
+  const other = DATA.other;
+  document.getElementById('card-other').innerHTML =
+    `<h2>${other.title}<span>${other.need} 學分</span></h2>` +
+    other.courses.map(([n, c]) => courseRow('other', n, c)).join('') +
+    `<div class="sub">其他（換課單核可）</div>` +
+    state.custom.map((c, i) => `<label class="course"><input type="checkbox" data-custom="${i}" ${c.on ? 'checked' : ''}>${escapeHtml(c.name)}<span class="cr">${c.cr} 學分</span><button class="ghost" data-del="${i}" title="刪除">✕</button></label>`).join('') +
+    `<div class="custom-row"><input type="text" id="cName" placeholder="課程名稱"><input type="number" id="cCr" value="3" min="0" max="9"><button id="cAdd">新增</button></div>`;
+
+  document.getElementById('card-thesis').innerHTML =
+    `<h2>論文<span>0 學分</span></h2>
+     <label class="course"><input type="checkbox" id="ethics" ${state.ethics ? 'checked' : ''}>學術研究倫理（入學 1 年內完成）</label>
+     <label class="course"><input type="checkbox" id="proposal" ${state.proposal ? 'checked' : ''}>Proposal 通過（通過後始得提出論文口試）</label>`;
+}
+
+function escapeHtml(s) { return s.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+
+function sum(cat) {
+  let s = DATA[cat].courses.reduce((a, [n, c]) => a + (state.checked[id(cat, n)] ? c : 0), 0);
+  if (cat === 'other') s += state.custom.reduce((a, c) => a + (c.on ? c.cr : 0), 0);
+  return s;
+}
+
+function renderSummary() {
+  const pre = sum('pre'), req = sum('req'), coreRaw = sum('core'), other = sum('other');
+  const core = Math.min(coreRaw, DATA.core.need);
+  const otherCounted = Math.min(other, DATA.other.need);
+  const grad = req + core + otherCounted;
+
+  const stats = [
+    ['先修課', pre, DATA.pre.need],
+    ['必修課', req, DATA.req.need],
+    ['核心選修', coreRaw, DATA.core.need, coreRaw > core ? `（採計 ${core}）` : ''],
+    ['其他選修', other, DATA.other.need, other > otherCounted ? `（採計 ${otherCounted}）` : ''],
+    ['畢業學分（必修＋選修）', grad, GRAD_NEED],
+  ];
+  document.getElementById('summary').innerHTML = stats.map(([label, got, need, note = '']) =>
+    `<div class="stat ${got >= need ? 'done' : ''}"><div class="label">${label}</div>
+     <div class="num">${got} / ${need}<small style="font-size:12px;font-weight:400;color:#777">${note}</small></div>
+     <div class="bar"><i style="width:${Math.min(100, got / need * 100)}%"></i></div></div>`).join('');
+
+  const missing = [];
+  if (pre < DATA.pre.need) missing.push(`先修課還差 ${DATA.pre.need - pre} 學分`);
+  const reqLeft = DATA.req.courses.filter(([n]) => !state.checked[id('req', n)]).map(([n]) => n);
+  if (reqLeft.length) missing.push(`必修未修：${reqLeft.join('、')}`);
+  if (!state.finUndergrad && !state.checked[id('core', '財務管理')]) missing.push('財務管理必須修（大學未修過）');
+  if (coreRaw < DATA.core.need) missing.push(`核心選修還差 ${DATA.core.need - coreRaw} 學分`);
+  if (other < DATA.other.need) missing.push(`其他選修還差 ${DATA.other.need - other} 學分`);
+  if (!state.ethics) missing.push('學術研究倫理尚未完成');
+  if (!state.proposal) missing.push('Proposal 尚未通過');
+
+  const v = document.getElementById('verdict');
+  if (missing.length) {
+    v.className = 'verdict no';
+    v.innerHTML = `尚未達到畢業條件：<ul>${missing.map(m => `<li>${m}</li>`).join('')}</ul>`;
+  } else {
+    v.className = 'verdict ok';
+    v.textContent = '🎉 所有學分與條件皆已完成，可以準備論文口試！';
+  }
+}
+
+function render() { renderCards(); renderSummary(); }
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.key) state.checked[t.dataset.key] = t.checked;
+  else if (t.dataset.custom) state.custom[+t.dataset.custom].on = t.checked;
+  else if (['finUndergrad', 'ethics', 'proposal'].includes(t.id)) state[t.id] = t.checked;
+  else return;
+  save();
+  t.id === 'finUndergrad' ? render() : renderSummary();
+});
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.id === 'cAdd') {
+    const name = document.getElementById('cName').value.trim();
+    const cr = Number(document.getElementById('cCr').value);
+    if (!name || !(cr >= 0)) return;
+    state.custom.push({ name, cr, on: true });
+  } else if (t.dataset.del !== undefined) {
+    e.preventDefault();
+    state.custom.splice(+t.dataset.del, 1);
+  } else if (t.id === 'reset') {
+    if (!confirm('確定清除所有勾選與自訂課程？')) return;
+    state = { checked: {}, custom: [], finUndergrad: false, ethics: false, proposal: false };
+  } else return;
+  save(); render();
+});
+
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'cName') document.getElementById('cAdd').click(); });
+
+render();
+</script>
+</body>
+</html>
