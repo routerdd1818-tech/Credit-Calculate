@@ -50,13 +50,16 @@
   button.ghost { background: none; color: var(--muted); padding: 0 4px; }
   button.reset { background: #fff; color: var(--warn); border: 1px solid var(--warn); }
   .sub { font-size: 13px; font-weight: 600; color: var(--accent); margin: 12px 0 4px; }
-  footer { text-align: center; margin: 24px 0; }
+  footer { text-align: center; margin: 24px 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+  button.secondary { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+  .save-status { font-size: 12px; opacity: .85; margin-top: 6px; }
 </style>
 </head>
 <body>
 <header>
   <h1>學分計算器</h1>
-  <p>勾選已修課程，自動計算各類別學分與畢業條件（資料儲存在本機瀏覽器）</p>
+  <p>勾選已修課程，自動計算各類別學分與畢業條件（資料自動儲存在本機，也可匯出檔案備份）</p>
+  <div class="save-status" id="saveStatus">本機自動儲存已啟用</div>
 </header>
 
 <main>
@@ -71,21 +74,35 @@
     <div class="card" id="card-thesis"></div>
   </section>
 
-  <footer><button class="reset" id="reset">全部清除</button></footer>
+  <footer>
+    <button class="secondary" id="exportBtn">匯出本機檔案</button>
+    <button class="secondary" id="importBtn">匯入備份檔</button>
+    <input type="file" id="importFile" accept="application/json" hidden>
+    <button class="reset" id="reset">全部清除</button>
+  </footer>
 </main>
 
 <script>
 const DATA = {
   pre:   { title: '先修課', need: 9,  courses: [['經濟學',3],['會計學',3],['統計學',3]] },
-  req:   { title: '必修課', need: 24, courses: [['科技產業分析',3],['組織行為',3],['科技行銷',3],['研發管理',3],['創新與技術策略',3],['書報討論一',1],['書報討論二',2],['研究方法',3],['專案管理',3]] },
-  core:  { title: '核心選修', need: 9, courses: [['財務管理',3],['人力資源管理',3],['創業管理',3],['智慧財產權管理',3],['策略管理',3],['企業倫理與社會責任',3],['政府與企業',3],['能源經濟、政策與社會',3],['技術商品化',3],['服務行銷與管理',3],['新興市場與企業經營',3],['商業研究實作',3],['商業模式與創新管理',3],['全球化與區域發展策略',3],['商業數據分析',3]] },
+  req:   { title: '必修課', need: 21, courses: [['科技產業分析',3],['組織行為',3],['科技行銷',3],['研發管理',3],['創新與技術策略',3],['書報討論一',1],['書報討論二',2],['研究方法',3]] },
+  core:  { title: '核心選修', need: 9, courses: [['財務管理',3],['專案管理',3],['人力資源管理',3],['創業管理',3],['智慧財產權管理',3],['策略管理',3],['企業倫理與社會責任',3],['政府與企業',3],['能源經濟、政策與社會',3],['技術商品化',3],['服務行銷與管理',3],['新興市場與企業經營',3],['商業研究實作',3],['商業模式與創新管理',3],['全球化與區域發展策略',3],['商業數據分析',3]] },
   other: { title: '其他選修', need: 12, courses: [['行銷管理',3],['科技管理導論',3],['物流與供應鏈管理',3],['國際企業管理',3],['能源轉型與產業發展',3],['電子商務與零售管理',3]] },
 };
-const GRAD_NEED = DATA.req.need + DATA.core.need + DATA.other.need; // 45
+const GRAD_NEED = DATA.req.need + DATA.core.need + DATA.other.need; // 42
 
 const KEY = 'credit-calc-v1';
 let state = JSON.parse(localStorage.getItem(KEY) || 'null') || { checked: {}, custom: [], finUndergrad: false, ethics: false, proposal: false };
-const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+if (state.checked && state.checked['req:專案管理']) {
+  state.checked['core:專案管理'] = true;
+  delete state.checked['req:專案管理'];
+  localStorage.setItem(KEY, JSON.stringify(state));
+}
+const save = () => {
+  localStorage.setItem(KEY, JSON.stringify(state));
+  const el = document.getElementById('saveStatus');
+  if (el) el.textContent = `已自動儲存至本機（${new Date().toLocaleTimeString('zh-TW')}）`;
+};
 const id = (cat, name) => cat + ':' + name;
 
 function courseRow(cat, name, cr, extraClass = '') {
@@ -189,11 +206,44 @@ document.addEventListener('click', e => {
   } else if (t.dataset.del !== undefined) {
     e.preventDefault();
     state.custom.splice(+t.dataset.del, 1);
+  } else if (t.id === 'exportBtn') {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'credit-calculator-backup.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    return;
+  } else if (t.id === 'importBtn') {
+    document.getElementById('importFile').click();
+    return;
   } else if (t.id === 'reset') {
     if (!confirm('確定清除所有勾選與自訂課程？')) return;
     state = { checked: {}, custom: [], finUndergrad: false, ethics: false, proposal: false };
   } else return;
   save(); render();
+});
+
+document.getElementById('importFile').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      if (typeof parsed !== 'object' || !parsed) throw new Error();
+      state = {
+        checked: parsed.checked || {},
+        custom: Array.isArray(parsed.custom) ? parsed.custom : [],
+        finUndergrad: !!parsed.finUndergrad,
+        ethics: !!parsed.ethics,
+        proposal: !!parsed.proposal,
+      };
+      save(); render();
+    } catch { alert('備份檔格式錯誤'); }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
 });
 
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'cName') document.getElementById('cAdd').click(); });
